@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PhantomCore | Morphic VM — Architecture Rewrites Itself As It Runs</title>
+    <meta name="description" content="PhantomCore is a Morphic Virtual Machine running entirely in the browser. Its instruction set is mutable at runtime — programs can define new CPU opcodes on the fly." />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/src/style.css">
+  </head>
+  <body>
+    <div id="app">
+
+      <!-- TOP NAVIGATION BAR -->
+      <header class="topbar" role="banner">
+        <div class="logo-area">
+          <div class="logo-mark">
+            <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
+              <polygon points="13,1 25,22 1,22" fill="none" stroke="#a855f7" stroke-width="1.5"/>
+              <polygon points="13,7 20,19 6,19" fill="#a855f7" opacity="0.4"/>
+              <circle cx="13" cy="13" r="2.5" fill="#c084fc"/>
+            </svg>
+          </div>
+          <div class="logo-text">
+            <span class="logo-name">PhantomCore</span>
+            <span class="logo-ver">v1.0.0</span>
+          </div>
+          <div class="status-pill" id="status-pill">
+            <span class="status-dot" id="status-dot"></span>
+            <span id="status-text">IDLE</span>
+          </div>
+        </div>
+
+        <nav class="topbar-nav">
+          <button class="nav-btn active" id="nav-vm" data-panel="vm">VM</button>
+          <button class="nav-btn" id="nav-asm" data-panel="asm">ASM Editor</button>
+          <button class="nav-btn" id="nav-crystal" data-panel="crystal">⟡ Time Crystal</button>
+          <button class="nav-btn" id="nav-fs" data-panel="fs">Filesystem</button>
+          <button class="nav-btn" id="nav-docs" data-panel="docs">Docs</button>
+        </nav>
+
+        <div class="topbar-actions">
+          <div class="tick-counter">
+            <label>TICK</label>
+            <span id="tick-count">0</span>
+          </div>
+          <button class="btn-ghost" id="btn-demo">Load Demo</button>
+          <button class="btn-ghost" id="btn-step">Step ›</button>
+          <button class="btn-run" id="btn-run">▶ Run</button>
+          <button class="btn-danger" id="btn-reset">Reset</button>
+        </div>
+      </header>
+
+      <!-- MAIN CONTENT AREA — All panels swap here -->
+      <div class="content-area">
+
+        <!-- ========== PANEL: VM ========== -->
+        <div id="panel-vm" class="panel-view active">
+          
+          <!-- LEFT COLUMN: Register File + Pulse Threads + Opcode Map -->
+          <aside class="sidebar-left">
+            
+            <!-- Register File -->
+            <section class="card card-registers">
+              <div class="card-title">
+                <span class="card-icon">⬡</span> Register File
+                <span class="privilege-badge" id="privilege-badge">USER</span>
+              </div>
+              <div class="register-grid" id="register-grid">
+                <!-- Populated by JS -->
+              </div>
+              <div class="flags-row" id="flags-row">
+                <span class="flag" id="flag-z">Z</span>
+                <span class="flag" id="flag-c">C</span>
+                <span class="flag" id="flag-o">O</span>
+                <span class="flag" id="flag-h">H</span>
+              </div>
+            </section>
+
+            <!-- Opcode Map -->
+            <section class="card card-opcodes">
+              <div class="card-title">
+                <span class="card-icon">◈</span> Morphic Opcode Table
+                <span class="fn-count" id="op-count">0 ops</span>
+              </div>
+              <div class="opcode-list" id="opcode-list">
+                <!-- Populated by JS -->
+              </div>
+            </section>
+
+          </aside>
+
+          <!-- CENTER: Memory Heatmap + Terminal -->
+          <main class="main-center">
+            
+            <!-- Memory Heatmap Canvas -->
+            <section class="card card-memory">
+              <div class="card-title">
+                <span class="card-icon">▦</span> Ghost Memory — Live Heat Map
+                <div class="mem-legend">
+                  <span class="leg live">LIVE</span>
+                  <span class="leg shadow">SHADOW</span>
+                  <span class="leg void">VOID</span>
+                  <span class="leg opmap">OPMAP</span>
+                </div>
+                <span class="mem-addr" id="mem-hover-addr"></span>
+              </div>
+              <div class="canvas-wrap">
+                <canvas id="mem-canvas"></canvas>
+              </div>
+            </section>
+
+            <!-- Phantom Shell Terminal -->
+            <section class="card card-terminal">
+              <div class="card-title">
+                <span class="card-icon">⟩</span> Phantom Shell — PhantomASM REPL
+                <div class="term-tabs">
+                  <button class="ttab active" id="ttab-repl">REPL</button>
+                  <button class="ttab" id="ttab-log">System Log</button>
+                </div>
+              </div>
+              <div class="terminal-body" id="terminal-body">
+                <!-- Dynamic terminal lines go here -->
+              </div>
+              <div class="terminal-input-row">
+                <span class="prompt-arrow">PC›</span>
+                <input type="text" id="term-input" autocomplete="off" spellcheck="false" placeholder="MOV R0, #42  /  DEFOP multiply, SYSTEM  /  FREEZE ..."/>
+              </div>
+            </section>
+
+          </main>
+
+          <!-- RIGHT COLUMN: Pulse Threads + Execution Trace -->
+          <aside class="sidebar-right">
+
+            <!-- Pulse Thread Scheduler -->
+            <section class="card card-pulses">
+              <div class="card-title">
+                <span class="card-icon">⟁</span> Pulse Threads
+                <button class="mini-btn accent" id="btn-spawn-pulse" title="Spawn CPU Pulse">+ Spawn</button>
+              </div>
+              <div class="pulse-list" id="pulse-list">
+                <!-- Populated dynamically -->
+              </div>
+            </section>
+
+            <!-- System Diagnostics -->
+            <section class="card card-diag" style="margin-top: 1rem;">
+              <div class="card-title">
+                <span class="card-icon">⏣</span> System Diagnostics
+              </div>
+              <div class="diag-content" style="padding: 0.5rem; font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-secondary);">
+                <div style="display:flex; justify-content:space-between; margin-bottom: 0.25rem;">
+                  <span>CPU Load:</span><span id="diag-load" style="color:var(--green-400)">2.4%</span>
+                </div>
+                <div style="display:flex; justify-content:space-between; margin-bottom: 0.25rem;">
+                  <span>Mem Cycle:</span><span id="diag-mem" style="color:var(--cyan-400)">14ns</span>
+                </div>
+                <div style="display:flex; justify-content:space-between; margin-bottom: 0.25rem;">
+                  <span>Bus Rate:</span><span id="diag-bus" style="color:var(--purple-400)">1.2 TB/s</span>
+                </div>
+                <div style="display:flex; justify-content:space-between;">
+                  <span>Entropy:</span><span id="diag-ent" style="color:var(--pink-400)">High</span>
+                </div>
+              </div>
+            </section>
+
+            <!-- Execution Trace -->
+            <section class="card card-trace" style="margin-top: 1rem; flex: 1;">
+              <div class="card-title">
+                <span class="card-icon">≡</span> Execution Trace
+                <span class="trace-count" id="trace-count">Last 32</span>
+              </div>
+              <div class="trace-list" id="trace-list">
+                <!-- Populated dynamically -->
+              </div>
+            </section>
+
+          </aside>
+        </div>
+
+        <!-- ========== PANEL: ASM EDITOR ========== -->
+        <div id="panel-asm" class="panel-view">
+          <div class="asm-editor-layout">
+            <div class="asm-left">
+              <div class="card" style="height: 100%">
+                <div class="card-title">
+                  <span class="card-icon">⌥</span> PhantomASM Editor
+                  <div style="display:flex;gap:0.5rem">
+                    <button class="mini-btn" id="btn-asm-assemble">▶ Assemble & Load</button>
+                    <button class="mini-btn" id="btn-asm-clear">Clear</button>
+                  </div>
+                </div>
+                <div class="asm-editor-wrap">
+                  <div class="line-numbers" id="line-numbers">1</div>
+                  <textarea id="asm-editor" spellcheck="false" autocomplete="off" autocorrect="off" placeholder="; PhantomASM — Write your program here
+; Try: MOV, ADD, SUB, JMP, DEFOP, INVOKE, FREEZE
+
+.code
+main:
+    MOV   R0, #1
+    MOV   R1, #10
+.loop:
+    ADD   R0, R1, #0
+    MOV   R2, #100
+    JLT   R0, R2, .loop
+    HALT
+"></textarea>
+                </div>
+              </div>
+            </div>
+            <div class="asm-right">
+              <div class="card" style="margin-bottom: 1rem">
+                <div class="card-title"><span class="card-icon">▣</span> Bytecode Preview</div>
+                <div class="bytecode-output" id="bytecode-output">
+                  <span class="placeholder-text">Assemble code to see bytecode...</span>
+                </div>
+              </div>
+              <div class="card" style="flex: 1">
+                <div class="card-title"><span class="card-icon">⊡</span> ASM Reference</div>
+                <div class="asm-reference">
+                  <div class="ref-group">
+                    <div class="ref-title">Core Instructions</div>
+                    <div class="ref-item"><code>MOV Rd, Rs/#imm</code> — copy value</div>
+                    <div class="ref-item"><code>LDR Rd, [addr]</code> — load from memory</div>
+                    <div class="ref-item"><code>STR Rs, [addr]</code> — store to memory</div>
+                    <div class="ref-item"><code>ADD/SUB/MUL/DIV Rd, Rs</code> — arithmetic</div>
+                    <div class="ref-item"><code>AND/OR/XOR/NOT Rd, Rs</code> — bitwise</div>
+                    <div class="ref-item"><code>JMP addr</code> — unconditional jump</div>
+                    <div class="ref-item"><code>JZ/JNZ/JLT/JGT addr</code> — conditionals</div>
+                    <div class="ref-item"><code>CALL addr / RET</code> — subroutine</div>
+                    <div class="ref-item"><code>PUSH/POP Rd</code> — stack</div>
+                    <div class="ref-item"><code>HALT</code> — stop execution</div>
+                  </div>
+                  <div class="ref-group">
+                    <div class="ref-title">Meta-Instructions (Morphic)</div>
+                    <div class="ref-item ref-meta"><code>DEFOP name, ptr, priv</code> — register opcode</div>
+                    <div class="ref-item ref-meta"><code>KILLOP name</code> — unregister opcode</div>
+                    <div class="ref-item ref-meta"><code>MORPH old, new</code> — remap handler</div>
+                    <div class="ref-item ref-meta"><code>INVOKE name, args</code> — call by name</div>
+                    <div class="ref-item ref-meta"><code>FREEZE</code> — Time Crystal snapshot</div>
+                    <div class="ref-item ref-meta"><code>THAW id</code> — restore snapshot</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ========== PANEL: TIME CRYSTAL ========== -->
+        <div id="panel-crystal" class="panel-view">
+          <div class="crystal-layout">
+            <div class="card crystal-header-card">
+              <div class="card-title">
+                <span class="card-icon">⟡</span> Time Crystal — VM State Snapshots
+                <div style="display:flex;gap:0.5rem">
+                  <button class="mini-btn accent" id="btn-freeze">⟡ Freeze Crystal</button>
+                  <button class="mini-btn" id="btn-thaw">Thaw Selected</button>
+                </div>
+              </div>
+              <p class="crystal-desc">A Time Crystal is a portable, complete snapshot of the entire VM state — registers, memory, opcode table, process list, and execution trace. Freeze at any moment and restore exactly.</p>
+            </div>
+            <div class="crystal-body">
+              <div class="crystal-list" id="crystal-list">
+                <div class="crystal-empty">No Time Crystals stored. Click <strong>⟡ Freeze Crystal</strong> while the VM is running to capture a snapshot.</div>
+              </div>
+              <div class="crystal-detail" id="crystal-detail">
+                <div class="crystal-detail-placeholder">Select a crystal to inspect</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ========== PANEL: FILESYSTEM ========== -->
+        <div id="panel-fs" class="panel-view">
+          <div class="fs-layout">
+            <div class="fs-left card">
+              <div class="card-title"><span class="card-icon">⌁</span> Living Filesystem — DAG View</div>
+              <div class="fs-tree" id="fs-tree">
+                <!-- Dynamic DAG tree -->
+              </div>
+            </div>
+            <div class="fs-right">
+              <div class="card" style="margin-bottom: 1rem">
+                <div class="card-title">
+                  <span class="card-icon">⊞</span> File Inspector
+                  <div style="display:flex;gap:0.5rem">
+                    <button class="mini-btn" id="btn-fs-write">Write File</button>
+                    <button class="mini-btn" id="btn-fs-read">Read</button>
+                  </div>
+                </div>
+                <div class="fs-inspector" id="fs-inspector">
+                  <input type="text" class="fs-path-input" id="fs-path" placeholder="/home/user/program.pasm" />
+                  <textarea class="fs-content-input" id="fs-content" placeholder="File content..."></textarea>
+                </div>
+              </div>
+              <div class="card">
+                <div class="card-title"><span class="card-icon">⌚</span> File History (Content-Addressed)</div>
+                <div class="fs-history" id="fs-history">
+                  <span class="placeholder-text">Write a file to see its history...</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ========== PANEL: DOCS ========== -->
+        <div id="panel-docs" class="panel-view">
+          <div class="docs-layout">
+            <div class="docs-content card">
+              <div class="card-title"><span class="card-icon">⊘</span> PhantomCore Architecture</div>
+              <div class="docs-body">
+                <h2>The Morphic ISA</h2>
+                <p>PhantomCore is a virtual machine where the instruction set is not fixed — it is a living, mutable data structure. Every opcode is a first-class value. The CPU itself is programmable.</p>
+                <h3>DEFOP — The Instruction That Changes Everything</h3>
+                <p>A running program can register a brand new opcode using <code>DEFOP</code>. From that moment, every other process can use that opcode as if it were native.</p>
+                <pre>DEFOP  crypto_hash  0x4A20  KERNEL</pre>
+                <h3>Ghost Memory Architecture</h3>
+                <p>PhantomCore uses three distinct memory segment types:</p>
+                <ul>
+                  <li><strong class="live">LIVE (0x4000…)</strong> — Normal R/W heap and stack.</li>
+                  <li><strong class="shadow">SHADOW (0xB000…)</strong> — Copy-on-write. Forks on write, enabling time-travel.</li>
+                  <li><strong class="void">VOID (0xE000…)</strong> — Write-only black hole. Reads return 0.</li>
+                  <li><strong class="opmap">OPMAP (0xF000…)</strong> — Read-only view of the live opcode table.</li>
+                </ul>
+                <h3>Pulse Threads</h3>
+                <p>Every running program is a Pulse — a lightweight coroutine with its own register set and stack frame. Pulses yield cooperatively via <code>INT 0x01</code> or after a configurable tick budget.</p>
+                <h3>Time Crystal Snapshots</h3>
+                <p>A Time Crystal is a complete snapshot of the VM state — registers, memory, opcode table (including runtime-defined opcodes), and execution trace. Freeze, share, and replay any execution.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div><!-- end content-area -->
+
+    </div><!-- end #app -->
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
